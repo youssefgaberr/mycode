@@ -60,6 +60,13 @@ def test_age_and_target():
     assert stated_founding_year("Proudly serving Long Beach since 2023!") == 2023
     assert stated_founding_year("Established in 2022 by two friends") == 2022
     assert stated_founding_year("We have 2023 reasons") is None
+    # accuracy cases seen in real data
+    from leadgen.age import stated_founding
+    assert stated_founding("She founded FGT Solutions in 2022 and has run it full time since 2025.")[0] == 2022
+    assert stated_founding("YHER was launched in 2025 to Honor", allow_weak=False) is None
+    assert stated_founding("Long Beach, CA \u2014 Est. 2025 Remodeling", allow_weak=False)[0] == 2025
+    assert stated_founding("since 1952 ... Encore was founded in 1984")[0] == 1984
+    assert stated_founding("Opened in Decemeber 2023")[0] == 2023
     l = Lead("X", "Long Beach", "u", about_text="Founded 2023")
     apply_age(l)
     assert l.target in ("yes", "no") and l.years_in_business is not None
@@ -87,3 +94,15 @@ def test_name_helpers():
     assert split_business_person("Notary2u2- Brenda Sanchez") == ("Notary2u2", "Brenda Sanchez")
     assert split_business_person("100% Chiropractic – Dr. Kevin Johnson, D.C.")[0] == "100% Chiropractic"
     assert split_business_person("PIH Health") == ("PIH Health", "")
+
+
+def test_email_plausibility():
+    from leadgen.emails import plausible
+    assert plausible("info@joestacos.com", "www.joestacos.com", "Joe's Tacos")
+    assert plausible("joe@gmail.com", "joestacos.com", "Joe's Tacos")
+    assert plausible("nate.badger@motounited.com", "www.motounitedbellflower.com", "Moto United Bellflower")
+    assert plausible("info@coffeeparlorlb.com", "copalb.com", "Coffee Parlor")
+    assert not plausible("support@spoton.com", "clearmansrestaurants.com", "Clearman's North Woods Inn")
+    assert not plausible("crcomplaints@treasury.gov", "fpcu.org", "Financial Partners Credit Union")
+    assert not plausible("webaccessibility@entrata.com", "alturagroves.com", "Altura at the Groves")
+    assert not plausible("accessibility@joestacos.com", "joestacos.com", "Joe's Tacos")

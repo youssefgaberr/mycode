@@ -26,20 +26,47 @@ log = logging.getLogger("leadgen")
 TARGET_MIN, TARGET_MAX = 1.0, 4.0
 TODAY = date.today()
 
-FOUNDED_RE = re.compile(
-    r"\b(?:established|est\.?|founded|founding|since|opened(?: our doors)?|launched|started|"
-    r"in business since|serving [\w\s,&'-]{0,40}? since|family[- ]owned since)\s*(?:in\s+)?(?:\w+\s+)?((?:19|20)\d{2})\b",
-    re.I,
-)
+_YEAR = r"((?:19|20)\d{2})\b"
+_MONTH = r"(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+)?"
+# Tier 1: explicit founding statements. "Founded <Name> in 2022" is allowed
+# (up to 6 words between the verb and "in YYYY").
+STRONG_RE = re.compile(
+    r"\b(?:(?:was\s+)?(?:founded|established|incorporated|est\.?)|founding|opened our doors|"
+    r"in business since|family[- ]owned since|serving [\w\s,&'-]{0,50}? since)"
+    r"(?:\s+[\w&'.,-]+){0,6}?\s+(?:in\s+|since\s+)?" + _MONTH + _YEAR, re.I)
+STRONG_DIRECT_RE = re.compile(
+    r"\b(?:founded|established|est\.?|opened|in business since)\s*[:\-\u2013\u2014]?\s*(?:in\s+)?" + _MONTH + _YEAR, re.I)
+# Tier 2: weaker phrases - trusted only in the chamber listing written for the business.
+WEAK_RE = re.compile(r"\b(?:since|opened|started|began)\s+(?:in\s+)?" + _MONTH + _YEAR, re.I)
+
+
+def _matches(rx, text):
+    out = []
+    for m in rx.finditer(text or ""):
+        y = int(m.group(1))
+        if 1850 <= y <= TODAY.year:
+            out.append((y, re.sub(r"\s+", " ", m.group(0)).strip()))
+    return out
+
+
+def stated_founding(text: str, allow_weak: bool = True) -> tuple[int, str] | None:
+    """Earliest explicit founding statement; weaker 'since 20xx' phrases only if
+    no explicit one exists and allow_weak is set. Returns (year, quoted phrase)."""
+    hits = _matches(STRONG_DIRECT_RE, text) + _matches(STRONG_RE, text)
+    if not hits and allow_weak:
+        hits = _matches(WEAK_RE, text)
+    if not hits:
+        return None
+    return min(hits, key=lambda h: h[0])
 
 
 def stated_founding_year(text: str) -> int | None:
-    years = []
-    for m in FOUNDED_RE.finditer(text or ""):
-        y = int(m.group(1))
-        if 1900 <= y <= TODAY.year:
-            years.append(y)
-    return min(years) if years else None
+    r = stated_founding(text)
+    return r[0] if r else None
+
+
+# kept for older imports
+FOUNDED_RE = STRONG_DIRECT_RE
 
 
 def years_since(d: date) -> float:
@@ -96,13 +123,14 @@ def apply_age(lead: Lead, f: Fetcher | None = None, website_text: str = "") -> N
         if sos:
             d_iso, src = sos[0], f"CA Secretary of State formation date ({sos[1]})"
     if not d_iso:
-        y = stated_founding_year(lead.about_text)
-        where = "chamber listing text"
-        if not y:
-            y = stated_founding_year(website_text)
-            where = "business website text"
-        if y:
-            d_iso, src = f"{y}-07-01", f"'since/established {y}' stated in {where} (year only)"
+        hit = stated_founding(lead.about_text, allow_weak=True)
+        where = "chamber listing"
+        if not hit:
+            hit = stated_founding(website_text, allow_weak=False)  # websites carry news; strong phrases only
+            where = "business website"
+        if hit:
+            d_iso = f"{hit[0]}-07-01"
+            src = f'founding year {hit[0]} stated on {where}: "{hit[1][:80]}" (year only)'
     if not d_iso and lead.signal_date:
         kind = lead.lead_signal.replace("_", " ")
         d_iso = lead.signal_date

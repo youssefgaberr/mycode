@@ -129,9 +129,11 @@ class Fetcher:
         self.block_log = out_dir / "blocked_sites.csv"
         if self.block_log.exists():  # hosts logged by earlier runs stay skipped
             with self.block_log.open() as fh:
-                for row in csv.DictReader(fh):
-                    if row.get("host"):
-                        self.blocked_hosts.add(row["host"])
+                for row in csv.reader(fh):
+                    if len(row) == 5 and row[0] != "time_utc":
+                        self.blocked_hosts.add(row[2])
+                    elif len(row) == 4 and row[0] != "time_utc":
+                        self.blocked_hosts.add(row[1])
         self._last_request = 0.0
         self._pw = None
         self._browser = None

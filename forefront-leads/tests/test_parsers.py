@@ -106,3 +106,17 @@ def test_email_plausibility():
     assert not plausible("crcomplaints@treasury.gov", "fpcu.org", "Financial Partners Credit Union")
     assert not plausible("webaccessibility@entrata.com", "alturagroves.com", "Altura at the Groves")
     assert not plausible("accessibility@joestacos.com", "joestacos.com", "Joe's Tacos")
+
+
+def test_email_rejects_placeholders_and_roles():
+    from leadgen.emails import plausible, extract_emails
+    assert not plausible("jonsmith@hotmail.com", "fmb.com", "Farmers & Merchants Bank")
+    assert not plausible("phishing@chase.com", "chase.com", "Chase Bank")
+    assert extract_emails('<a href="mailto:kwan@x.com,%20lmora@x.com">m</a>') == ["kwan@x.com", "lmora@x.com"]
+
+
+def test_org_type():
+    from leadgen.output import org_type
+    assert org_type(Lead("City of Long Beach - 5th District", "Long Beach", "u", website="http://www.longbeach.gov/district5")) == "Government"
+    assert org_type(Lead("Boys & Girls Clubs of Long Beach", "Long Beach", "u")) == "Non-profit"
+    assert org_type(Lead("Joe's Tacos", "Long Beach", "u", website="https://joestacos.com")) == "Business"

@@ -1,13 +1,32 @@
 """Merge, dedupe (business name + phone), sort and write leads.csv / leads.xlsx."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pandas as pd
 
 from .models import COLUMNS, Lead, normalize_name, phone_digits
 
 TARGET_ORDER = {"yes": 0, "unknown": 1, "no": 2}
+ORG_ORDER = {"Business": 0, "Non-profit": 1, "Government": 2}
+GOV_NAME = re.compile(r"^(city|county|state|port) of\b|\b(district|assembly ?member|senator|councilmember|council member|"
+                      r"supervisor|congressman|congresswoman|sanitation districts?|water replenishment district|"
+                      r"unified school district|police|fire department|public library|airport)\b", re.I)
+NONPROFIT = re.compile(r"non-?profit|foundation|association|charit|church|ministr|rotary|kiwanis|lions club|"
+                       r"\bclub\b|chamber of commerce|alliance|society|\bymca\b|\bywca\b|museum|symphony|"
+                       r"conservancy|habitat for humanity|boys ?& ?girls|scouts|religious|temple|synagogue|mosque|"
+                       r"\bschool\b|college|university|academy|social service|community service", re.I)
+
+
+def org_type(l: Lead) -> str:
+    host = (urlsplit(l.website).hostname or "") if l.website else ""
+    if host.endswith(".gov") or GOV_NAME.search(l.business_name):
+        return "Government"
+    if host.endswith(".org") or NONPROFIT.search(l.business_name) or NONPROFIT.search(l.industry):
+        return "Non-profit"
+    return "Business"
 SIGNAL_RANK = {"ribbon_cutting": 0, "grand_opening": 1, "new_member": 2, "member_intro": 3,
                "city_business_news": 4, "directory": 5}
 
@@ -56,8 +75,11 @@ def dedupe(leads: list[Lead]) -> list[Lead]:
 
 
 def sort_leads(leads: list[Lead]) -> list[Lead]:
+    for l in leads:
+        l.org_type = org_type(l)
     return sorted(leads, key=lambda l: (
         TARGET_ORDER.get(l.target, 1),
+        ORG_ORDER.get(l.org_type, 0),
         l.years_in_business if l.years_in_business is not None else 99,
         SIGNAL_RANK.get(l.lead_signal, 9),
         l.city,

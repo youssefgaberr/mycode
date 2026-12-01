@@ -34,6 +34,7 @@ TARGET_LABEL = {"yes": "Yes", "no": "No", "unknown": "Unknown"}
 # (header, width, getter)
 COLS = [
     ("Target (1-4 yrs)", 11, lambda l: TARGET_LABEL.get(l.target, l.target)),
+    ("Organization Type", 12, lambda l: l.org_type),
     ("Years in Business", 10, lambda l: l.years_in_business if l.years_in_business is not None else None),
     ("Business Name", 34, lambda l: l.business_name),
     ("Industry", 26, lambda l: l.industry),
@@ -123,7 +124,7 @@ def _lead_sheet(wb, title, leads, table_name):
         t = Table(displayName=table_name, ref=f"A1:{get_column_letter(len(COLS))}{last}")
         t.tableStyleInfo = TableStyleInfo(name="TableStyleLight9", showRowStripes=True)
         ws.add_table(t)
-    ws.freeze_panes = "D2"
+    ws.freeze_panes = "E2"
     return ws
 
 
@@ -138,25 +139,27 @@ def build_excel(leads, blocked, out: Path, interim: bool) -> Path:
                 + date.today().strftime("%d %b %Y") + ("  |  INTERIM - collection still running" if interim else ""))
     ws["A2"].font = Font(name=FONT, size=10, italic=True, color="595959")
 
-    hdr = ["City", "Total Leads", "Target = Yes", "Target = No", "Age Unknown", "With Email", "With Phone", "With Contact Name"]
-    _header(ws, 4, hdr, [22, 13, 13, 13, 13, 13, 13, 18])
-    rng = "'All Leads'!$K:$K"
+    hdr = ["City", "Total Leads", "Businesses", "Target = Yes", "Target = No", "Age Unknown", "With Email",
+           "With Phone", "With Contact Name"]
+    _header(ws, 4, hdr, [22, 13, 13, 13, 13, 13, 13, 13, 18])
+    rng = "'All Leads'!$L:$L"
     for r, city in enumerate(CITIES, 5):
         ws.cell(row=r, column=1, value=city)
         ws.cell(row=r, column=2, value=f'=COUNTIFS({rng},A{r})')
-        ws.cell(row=r, column=3, value=f'=COUNTIFS({rng},A{r},\'All Leads\'!$A:$A,"Yes")')
-        ws.cell(row=r, column=4, value=f'=COUNTIFS({rng},A{r},\'All Leads\'!$A:$A,"No")')
-        ws.cell(row=r, column=5, value=f'=COUNTIFS({rng},A{r},\'All Leads\'!$A:$A,"Unknown")')
-        ws.cell(row=r, column=6, value=f'=COUNTIFS({rng},A{r},\'All Leads\'!$H:$H,"<>")')
-        ws.cell(row=r, column=7, value=f'=COUNTIFS({rng},A{r},\'All Leads\'!$G:$G,"<>")')
-        ws.cell(row=r, column=8, value=f'=COUNTIFS({rng},A{r},\'All Leads\'!$E:$E,"<>")')
+        ws.cell(row=r, column=3, value=f'=COUNTIFS({rng},A{r},\'All Leads\'!$B:$B,"Business")')
+        ws.cell(row=r, column=4, value=f'=COUNTIFS({rng},A{r},\'All Leads\'!$A:$A,"Yes")')
+        ws.cell(row=r, column=5, value=f'=COUNTIFS({rng},A{r},\'All Leads\'!$A:$A,"No")')
+        ws.cell(row=r, column=6, value=f'=COUNTIFS({rng},A{r},\'All Leads\'!$A:$A,"Unknown")')
+        ws.cell(row=r, column=7, value=f'=COUNTIFS({rng},A{r},\'All Leads\'!$I:$I,"<>")')
+        ws.cell(row=r, column=8, value=f'=COUNTIFS({rng},A{r},\'All Leads\'!$H:$H,"<>")')
+        ws.cell(row=r, column=9, value=f'=COUNTIFS({rng},A{r},\'All Leads\'!$F:$F,"<>")')
     tr = 5 + len(CITIES)
     ws.cell(row=tr, column=1, value="Total")
-    for col in range(2, 9):
+    for col in range(2, 10):
         L = get_column_letter(col)
         ws.cell(row=tr, column=col, value=f"=SUM({L}5:{L}{tr - 1})")
     for r in range(5, tr + 1):
-        for col in range(1, 9):
+        for col in range(1, 10):
             c = ws.cell(row=r, column=col)
             c.font = Font(name=FONT, size=10, bold=(r == tr))
             c.border = BORDER
@@ -168,6 +171,7 @@ def build_excel(leads, blocked, out: Path, interim: bool) -> Path:
         ("How to read this workbook", True),
         ("Target = Yes: business is 1-4 years old based on the date in 'Age Source'. Rows are highlighted green.", False),
         ("Target = Unknown: no formation/opening date could be found. Adding a CA Secretary of State API key fills most of these in.", False),
+        ("Organization Type: Business, Non-profit or Government (government offices and non-profits are listed last).", False),
         ("Lead Signal shows why a business is likely newer: New chamber member, Ribbon cutting, Grand opening, Member introduction.", False),
         ("Emails are only ones publicly listed on the chamber page or the business's own website - none are guessed.", False),
         ("Sheets: All Leads | Target (1-4 yrs) | one sheet per city | Blocked Sites | About This Data", False),
@@ -261,18 +265,19 @@ def build_pdf(leads, blocked, out: Path, interim: bool) -> Path:
              Spacer(1, 14)]
 
     # summary table
-    hdr = ["City", "Total Leads", "Target = Yes", "Target = No", "Age Unknown", "With Email", "With Phone", "With Contact"]
+    hdr = ["City", "Total Leads", "Businesses", "Target = Yes", "Target = No", "Age Unknown", "With Email",
+           "With Phone", "With Contact"]
     data = [hdr]
-    tot = [0] * 7
+    tot = [0] * 8
     for city in CITIES:
         g = [l for l in leads if l.city == city]
-        vals = [len(g), sum(l.target == "yes" for l in g), sum(l.target == "no" for l in g),
+        vals = [len(g), sum(l.org_type == "Business" for l in g), sum(l.target == "yes" for l in g), sum(l.target == "no" for l in g),
                 sum(l.target == "unknown" for l in g), sum(bool(l.email) for l in g),
                 sum(bool(l.phone) for l in g), sum(bool(l.contact_name) for l in g)]
         tot = [a + b for a, b in zip(tot, vals)]
         data.append([city] + vals)
     data.append(["Total"] + tot)
-    st = T(data, colWidths=[1.6 * inch] + [1.05 * inch] * 7)
+    st = T(data, colWidths=[1.6 * inch] + [0.95 * inch] * 8)
     st.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), navy), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 9.5),
@@ -285,6 +290,7 @@ def build_pdf(leads, blocked, out: Path, interim: bool) -> Path:
     for t in [
         "<b>Target</b> = Yes when the business is 1-4 years old, based on its formation or opening date. "
         "<b>Unknown</b> means no date could be found (a free CA Secretary of State API key fills most of these in).",
+        "Government offices and non-profits are labelled [Government] / [Non-profit] and listed after businesses.",
         "<b>Signal</b> shows why a business is likely newer: new chamber member, ribbon cutting, grand opening or member introduction.",
         "Emails are only those publicly listed on the chamber page or the business's own website - none are guessed.",
         "Lakewood: the Greater Lakewood Chamber closed in 2026, so City of Lakewood business news is used. "
@@ -306,7 +312,8 @@ def build_pdf(leads, blocked, out: Path, interim: bool) -> Path:
                 tgt += f" ({l.years_in_business:.1f})"
             contact = l.contact_name + (f", {l.contact_title}" if l.contact_title else "")
             web = (l.website or "").replace("https://", "").replace("http://", "").rstrip("/")
-            data.append([P(l.business_name), P(l.industry), P(contact), P(l.phone), P(l.email), P(web),
+            name = l.business_name + (f" [{l.org_type}]" if l.org_type and l.org_type != "Business" else "")
+            data.append([P(name), P(l.industry), P(contact), P(l.phone), P(l.email), P(web),
                          P(SIGNAL_LABEL.get(l.lead_signal, "")), P(tgt)])
             if l.target == "yes":
                 yes_rows.append(i)

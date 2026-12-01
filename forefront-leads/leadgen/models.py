@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, asdict, fields
 # Column order for leads.csv / leads.xlsx
 COLUMNS = [
     "target",
+    "org_type",
     "years_in_business",
     "business_name",
     "industry",
@@ -53,6 +54,7 @@ class Lead:
     age_source: str = ""
     years_in_business: float | None = None
     target: str = "unknown"
+    org_type: str = ""
     notes: str = ""
     extra: dict = field(default_factory=dict)
 

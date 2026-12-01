@@ -34,7 +34,10 @@ FREE_MAIL = {"gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "aol.com", 
 ROLE_REJECT = re.compile(
     r"^(accessibility|webaccessibility|ada|privacy|legal|dmca|abuse|complaints?|crcomplaints|noreply|no-reply|"
     r"donotreply|do-not-reply|postmaster|webmaster|careers|jobs|recruiting|hr|media|mediarelations|press|"
-    r"investor|investors|ir|audit|global\.audit\.confirmations|unsubscribe|security|compliance)@", re.I)
+    r"investor|investors|investorrelations|ir|audit|global\.audit\.confirmations|unsubscribe|security|compliance|"
+    r"phishing|fraud|spam|reportphishing|mayor)@", re.I)
+PLACEHOLDER_LOCAL = {"jonsmith", "johnsmith", "johndoe", "janedoe", "jdoe", "yourname", "youremail", "name",
+                     "firstname", "firstname.lastname", "first.last", "example", "sample", "test", "email"}
 CONTACT_HINT = re.compile(r"contact|about|connect|reach|get-in-touch|team|location", re.I)
 
 
@@ -47,8 +50,9 @@ def extract_emails(html: str) -> list[str]:
     s = BeautifulSoup(html, "html.parser")
     found: list[str] = []
     for a in s.select("a[href^='mailto:'], a[href^='MAILTO:']"):
-        addr = a["href"][7:].split("?")[0].strip()
-        found.append(addr)
+        for addr in re.split(r"[,;]|%20|%2C", a["href"][7:].split("?")[0]):
+            if addr.strip():
+                found.append(addr.strip())
     for t in s(["script", "style", "noscript"]):
         t.decompose()
     found += EMAIL_RE.findall(s.get_text(" "))
@@ -88,7 +92,7 @@ def _shares_chunk(a: str, b: str, n: int = 5) -> bool:
 
 def plausible(email: str, site_host: str, business_name: str) -> bool:
     """Is this address really the business's own (not a vendor/platform/agency address)?"""
-    if ROLE_REJECT.match(email):
+    if ROLE_REJECT.match(email) or email.split("@", 1)[0].lower() in PLACEHOLDER_LOCAL:
         return False
     dom = email.split("@", 1)[1].lower()
     if registrable(dom) == registrable(site_host) or dom in FREE_MAIL:
@@ -114,6 +118,8 @@ def find_email(f: Fetcher, lead: Lead) -> tuple[str, str, str]:
     url = lead.website
     if not usable_website(url):
         return "", "", ""
+    if (urlsplit(url).hostname or "").endswith(".gov"):
+        return "", "", ""  # government sites list office-wide addresses, not a sales contact
     host = urlsplit(url).hostname or ""
     html = None
     for candidate in ([url.replace("http://", "https://", 1), url] if url.startswith("http://") else [url]):

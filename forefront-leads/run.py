@@ -86,6 +86,8 @@ def main(argv=None) -> int:
     ap.add_argument("--delay", type=float, nargs=2, default=(2.0, 3.0), metavar=("MIN", "MAX"),
                     help="seconds to wait between requests (default 2 3)")
     ap.add_argument("--rebuild", action="store_true", help="only rebuild leads.csv/xlsx from saved data")
+    ap.add_argument("--cache-dir", default=None, help="page cache folder (default: <out>/cache)")
+    ap.add_argument("--offline", action="store_true", help="use cached pages only; make no network requests")
     ap.add_argument("--show", type=int, default=20, help="print the first N rows when done")
     args = ap.parse_args(argv)
 
@@ -100,7 +102,8 @@ def main(argv=None) -> int:
         if not args.city:
             ap.error("--city is required (or use --rebuild)")
         cities = list(SOURCES) if args.city == "all" else [args.city]
-        with Fetcher(out_dir, delay=tuple(args.delay)) as f:
+        with Fetcher(out_dir, delay=tuple(args.delay), offline=args.offline,
+                     cache_dir=Path(args.cache_dir) if args.cache_dir else None) as f:
             for slug in cities:
                 run_city(slug, f, raw_dir, args.limit, not args.no_emails)
             log.info("Requests made: %d. Blocked/skipped hosts: %s", f.requests_made,

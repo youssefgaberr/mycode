@@ -112,11 +112,13 @@ def robots_allows(groups: dict, path: str, bot: str = BOT_NAME) -> bool:
 # --------------------------------------------------------------------------- fetcher
 class Fetcher:
     def __init__(self, out_dir: Path, delay: tuple[float, float] = (2.0, 3.0), headless: bool = True,
-                 cache_days: float = 7.0):
+                 cache_days: float = 7.0, cache_dir: Path | None = None, offline: bool = False):
         self.delay = delay
+        # offline=True: use only pages already in the cache, never touch the network
+        self.offline = offline
         # Successful pages are cached on disk so an interrupted run can be
         # restarted without re-requesting (and re-waiting for) every page.
-        self.cache_dir = out_dir / "cache"
+        self.cache_dir = cache_dir or (out_dir / "cache")
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.cache_seconds = cache_days * 86400
         self.headless = headless
@@ -260,7 +262,7 @@ class Fetcher:
         return None
 
     def _cache_put(self, kind: str, url: str, text: str) -> None:
-        self._cache_path(kind, url).write_text(text, encoding="utf-8")
+        self._cache_path(kind, url).write_text(text, encoding="utf-8", errors="replace")
 
     # ---------------------------------------------------------------- public API
     def get_text(self, url: str, timeout: int = 30) -> str | None:
@@ -268,6 +270,8 @@ class Fetcher:
         cached = self._cache_get("get", url)
         if cached is not None:
             return cached
+        if self.offline:
+            return None
         if not self.allowed(url):
             return None
         self._sleep()
@@ -290,6 +294,8 @@ class Fetcher:
         cached = self._cache_get("render", url)
         if cached is not None:
             return cached
+        if self.offline:
+            return None
         if not self.allowed(url):
             return None
         self._ensure_browser()

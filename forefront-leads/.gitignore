@@ -2,3 +2,5 @@ output/
 __pycache__/
 *.pyc
 .venv/
+output_preview/
+output_check/

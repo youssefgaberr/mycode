@@ -44,7 +44,15 @@ log = logging.getLogger("leadgen")
 def run_city(slug: str, f: Fetcher, raw_dir: Path, limit: int | None, emails: bool) -> list[Lead]:
     src = SOURCES[slug]()
     t0 = time.time()
-    leads = src.collect(f, limit=limit)
+    # A restarted run reuses the collected list instead of re-reading every listing.
+    collected = raw_dir / f"{slug}.collected.json"
+    if collected.exists() and time.time() - collected.stat().st_mtime < 86400 and not limit:
+        leads = [Lead.from_dict(d) for d in json.loads(collected.read_text())]
+        log.info("[%s] resuming with %d records collected earlier", src.city, len(leads))
+    else:
+        leads = src.collect(f, limit=limit)
+        if not limit:
+            collected.write_text(json.dumps([asdict(l) for l in leads], default=str))
     log.info("[%s] collected %d records in %.0fs", src.city, len(leads), time.time() - t0)
 
     for n, lead in enumerate(leads, 1):
@@ -65,7 +73,7 @@ def run_city(slug: str, f: Fetcher, raw_dir: Path, limit: int | None, emails: bo
 
 def rebuild(out_dir: Path) -> list[Lead]:
     leads: list[Lead] = []
-    for p in sorted((out_dir / "raw").glob("*.json")):
+    for p in sorted(q for q in (out_dir / "raw").glob("*.json") if not q.name.endswith(".collected.json")):
         leads += [Lead.from_dict(d) for d in json.loads(p.read_text())]
     final = sort_leads(dedupe(leads))
     csv_path, xlsx_path = write_outputs(final, out_dir)

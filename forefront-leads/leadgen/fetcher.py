@@ -114,6 +114,7 @@ class Fetcher:
     def __init__(self, out_dir: Path, delay: tuple[float, float] = (2.0, 3.0), headless: bool = True,
                  cache_days: float = 7.0, cache_dir: Path | None = None, offline: bool = False):
         self.delay = delay
+        self.blocked_hosts: set[str] = set()
         # offline=True: use only pages already in the cache, never touch the network
         self.offline = offline
         # Successful pages are cached on disk so an interrupted run can be
@@ -125,8 +126,12 @@ class Fetcher:
         self.session = requests.Session()
         self.session.headers["User-Agent"] = USER_AGENT
         self._robots: dict[str, dict | None] = {}
-        self.blocked_hosts: set[str] = set()
         self.block_log = out_dir / "blocked_sites.csv"
+        if self.block_log.exists():  # hosts logged by earlier runs stay skipped
+            with self.block_log.open() as fh:
+                for row in csv.DictReader(fh):
+                    if row.get("host"):
+                        self.blocked_hosts.add(row["host"])
         self._last_request = 0.0
         self._pw = None
         self._browser = None
@@ -261,6 +266,13 @@ class Fetcher:
             return p.read_text(encoding="utf-8", errors="replace")
         return None
 
+    def _failed_before(self, url: str) -> bool:
+        p = self._cache_path("fail", url)
+        return p.exists() and time.time() - p.stat().st_mtime < self.cache_seconds
+
+    def _mark_failed(self, url: str) -> None:
+        self._cache_path("fail", url).write_text("")
+
     def _cache_put(self, kind: str, url: str, text: str) -> None:
         self._cache_path(kind, url).write_text(text, encoding="utf-8", errors="replace")
 
@@ -294,7 +306,7 @@ class Fetcher:
         cached = self._cache_get("render", url)
         if cached is not None:
             return cached
-        if self.offline:
+        if self.offline or self._failed_before(url):
             return None
         if not self.allowed(url):
             return None
@@ -311,6 +323,7 @@ class Fetcher:
             html = page.content()
         except Exception as e:  # noqa: BLE001
             log.info("Render failed %s: %s", url, str(e).splitlines()[0][:120])
+            self._mark_failed(url)
             return None
         finally:
             page.close()
@@ -323,6 +336,7 @@ class Fetcher:
             return None
         if status >= 400:
             log.info("HTTP %s for %s", status, url)
+            self._mark_failed(url)
             return None
         self._cache_put("render", url, html)
         return html

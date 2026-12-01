@@ -61,7 +61,7 @@ BORDER = Border(left=thin, right=thin, top=thin, bottom=thin)
 
 def load(out: Path) -> list[Lead]:
     leads: list[Lead] = []
-    for p in sorted((out / "raw").glob("*.json")):
+    for p in sorted(q for q in (out / "raw").glob("*.json") if not q.name.endswith(".collected.json")):
         leads += [Lead.from_dict(d) for d in json.loads(p.read_text())]
     return sort_leads(dedupe(leads))
 
